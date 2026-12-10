@@ -54,7 +54,17 @@ final class PanelController
         $this->panel->authorize($request);
         $definition = $this->panel->resource($resource);
 
-        return Response::html(Views::form($definition, null, [], $this->csrf->token()));
+        // A bookmarklet opens /admin/gifts/new?url=…: every declared field may be
+        // prefilled from the query string, and nothing else is read.
+        $defaults = [];
+
+        foreach ($definition->fields as $field) {
+            if (isset($request->query[$field->name]) && is_string($request->query[$field->name])) {
+                $defaults[$field->name] = $request->query[$field->name];
+            }
+        }
+
+        return Response::html(Views::form($definition, null, [], $this->csrf->token(), $defaults));
     }
 
     #[Post('/admin/{resource}')]
@@ -67,7 +77,7 @@ final class PanelController
         $result = $this->panel->create($definition, $request->post);
 
         if ($result['errors'] !== []) {
-            return Response::html(Views::form($definition, null, $result['errors'], $this->csrf->token()), 422);
+            return Response::html(Views::form($definition, null, $result['errors'], $this->csrf->token(), [], $request->post), 422);
         }
 
         return Response::redirect('/admin/' . rawurlencode($definition->name) . '?saved=1');
@@ -102,7 +112,7 @@ final class PanelController
         $result = $this->panel->update($definition, $id, $request->post);
 
         if ($result['errors'] !== []) {
-            return Response::html(Views::form($definition, $row, $result['errors'], $this->csrf->token()), 422);
+            return Response::html(Views::form($definition, $row, $result['errors'], $this->csrf->token(), [], $request->post), 422);
         }
 
         return Response::redirect('/admin/' . rawurlencode($definition->name) . '?saved=1');

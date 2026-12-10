@@ -75,8 +75,18 @@ final class Views
      * @param array<string, mixed>|null $row
      * @param array<string, string> $errors
      */
-    public static function form(Resource $resource, ?array $row, array $errors, string $token): string
-    {
+    /**
+     * @param array<string, mixed> $defaults  values for a create form, before anything is typed
+     * @param array<string, mixed> $submitted what the user sent when the form came back with errors
+     */
+    public static function form(
+        Resource $resource,
+        ?array $row,
+        array $errors,
+        string $token,
+        array $defaults = [],
+        array $submitted = [],
+    ): string {
         $action = $row === null
             ? '/admin/' . e($resource->name)
             : '/admin/' . e($resource->name) . '/' . (int) $row['id'];
@@ -85,7 +95,13 @@ final class Views
 
         foreach ($resource->fields as $field) {
             $stored = $row[$field->name] ?? null;
-            $value = $errors === [] && $row !== null ? $field->formValue($stored) : '';
+
+            // Three sources, in order: what the user just typed, the stored row,
+            // then the values a link carried (?url=…). An error must never wipe a
+            // form the user has already filled.
+            $value = array_key_exists($field->name, $submitted)
+                ? (string) $submitted[$field->name]
+                : ($row !== null ? $field->formValue($stored) : (string) ($defaults[$field->name] ?? ''));
             $error = $errors[$field->name] ?? null;
             $id = 'f-' . $field->name;
 
