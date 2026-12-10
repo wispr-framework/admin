@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * The panel: what it refuses, and the four things it does.
+ *
+ * Run: php packages/admin/tests/panel.php
+ */
+
+require __DIR__ . '/Harness.php';
+require __DIR__ . '/bootstrap.php';
+
+use Wispr\Admin\Field;
+use Wispr\Admin\Panel;
+use Wispr\Admin\Resource;
+use Wispr\Database\Connection;
+use Wispr\HttpError;
+use Wispr\Request;
+
+$harness = new Harness();
+
+$db = Connection::sqlite(':memory:');
+$db->schema()->create('gifts', static function (Wispr\Database\Table $t): void {
+    $t->id();
+    $t->string('name', 200);
+    $t->integer('price_cents');
+    $t->timestamp('created_at')->nullable();
+});
+
+$resource = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required', 'max:200']),
+        new Field('price_cents', 'Price', 'money'),
+    ],
+    columns: ['name', 'price_cents'],
+);
+
+$panel = (new Panel($db))->add($resource);
+
+$status = static function (callable $fn): ?string {
+    try {
+        $fn();
+    } catch (HttpError $e) {
+        return $e->errorCode;
+    }
+
+    return null;
+};
+
+echo "nobody enters without a gate\n";
+$harness->ok('a panel with no gate refuses everyone', $status(static fn () => $panel->authorize(Request::create('GET', '/admin'))) === 'E_ADMIN_UNAUTHORIZED');
+
+$panel->allow(static fn (): bool => false);
+
+$harness->ok('a gate that says no refuses', $status(static fn () => $panel->authorize(Request::create('GET', '/admin'))) === 'E_ADMIN_UNAUTHORIZED');
+
+$panel->allow(static fn (): bool => true);
+
+$harness->ok('a gate that says yes lets through', $status(static fn () => $panel->authorize(Request::create('GET', '/admin'))) === null);
+
+echo "\nthe registry is the whitelist\n";
+$harness->ok('an unknown resource is a 404, never a table name', $status(static fn () => $panel->resource('users')) === 'E_ADMIN_UNKNOWN_RESOURCE');
+
+echo "\nvalidation happens before SQL\n";
+$invalid = $panel->create($resource, ['name' => '', 'price_cents' => '10,00']);
+$harness->ok('a required field is refused', isset($invalid['errors']['name']) && $invalid['id'] === null);
+$harness->ok('and nothing was written', $db->table('gifts')->count() === 0);
+
+$created = $panel->create($resource, ['name' => 'A pan', 'price_cents' => '89,50']);
+$harness->ok('a valid row is created', $created['errors'] === [] && $created['id'] === 1);
+$harness->ok('money is stored in cents', (int) $db->table('gifts')->first()['price_cents'] === 8950);
+
+echo "\nupdate and delete\n";
+$updated = $panel->update($resource, 1, ['name' => 'A bigger pan', 'price_cents' => '120']);
+$harness->ok('an update changes the row', $updated['errors'] === [] && $db->table('gifts')->first()['name'] === 'A bigger pan');
+
+$panel->delete($resource, 1);
+$harness->ok('a delete removes it', $db->table('gifts')->count() === 0);
+
+echo "\ncolumns cannot be invented\n";
+$harness->ok('a bad field name is refused at declaration', $status(static fn () => (new Resource('x', 'gifts', 'X', [new Field('not a column', 'Bad')], ['not a column']))->fieldsByName()) === 'E_ADMIN_FIELD_INVALID');
+
+exit($harness->report());

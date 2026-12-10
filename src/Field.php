@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Wispr\Admin;
+
+use Wispr\HttpError;
+
+/**
+ * One column of a form.
+ *
+ * A field is a whitelist entry: the panel only ever writes columns that a
+ * resource declared here, so a request cannot reach a column nobody described.
+ */
+final class Field
+{
+    /**
+     * @param list<string> $rules a subset of: required, email, url, int, money, max:255
+     */
+    public function __construct(
+        public readonly string $name,
+        public readonly string $label,
+        public readonly string $type = 'text',
+        public readonly array $rules = [],
+    ) {
+    }
+
+    public function required(): bool
+    {
+        return in_array('required', $this->rules, true);
+    }
+
+    public function max(): int
+    {
+        foreach ($this->rules as $rule) {
+            if (str_starts_with($rule, 'max:')) {
+                return (int) substr($rule, 4);
+            }
+        }
+
+        return 255;
+    }
+
+    /**
+     * Trim, coerce and refuse in one place, so a controller never validates.
+     *
+     * @return array{value: mixed, error: string|null}
+     */
+    public function clean(mixed $raw): array
+    {
+        $value = is_scalar($raw) ? trim((string) $raw) : '';
+
+        if ($value === '') {
+            return $this->required()
+                ? ['value' => null, 'error' => $this->label . ' is required.']
+                : ['value' => null, 'error' => null];
+        }
+
+        if (mb_strlen($value) > $this->max()) {
+            return ['value' => null, 'error' => $this->label . ' is longer than ' . $this->max() . ' characters.'];
+        }
+
+        foreach ($this->rules as $rule) {
+            if ($rule === 'email' && filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+                return ['value' => null, 'error' => $this->label . ' is not an email address.'];
+            }
+
+            if ($rule === 'url' && filter_var($value, FILTER_VALIDATE_URL) === false) {
+                return ['value' => null, 'error' => $this->label . ' is not a URL.'];
+            }
+
+            if ($rule === 'int' && preg_match('/^-?\d+$/', $value) !== 1) {
+                return ['value' => null, 'error' => $this->label . ' must be a whole number.'];
+            }
+        }
+
+        return match ($this->type) {
+            'int' => ['value' => (int) $value, 'error' => null],
+            // Money arrives as "89,00" or "89.00" and is stored in cents.
+            'money' => self::money($value),
+            'url' => ['value' => $value, 'error' => null],
+            default => ['value' => $value, 'error' => null],
+        };
+    }
+
+    /** @return array{value: int|null, error: string|null} */
+    private static function money(string $value): array
+    {
+        $normalised = str_replace([' ', "\u{202f}", ','], ['', '', '.'], $value);
+
+        if (preg_match('/^\d+(\.\d{1,2})?$/', $normalised) !== 1) {
+            return ['value' => null, 'error' => 'Amounts look like 89,00.'];
+        }
+
+        return ['value' => (int) round((float) $normalised * 100), 'error' => null];
+    }
+
+    /** The value to show in a form, from a database row. */
+    public function formValue(mixed $stored): string
+    {
+        if ($stored === null) {
+            return '';
+        }
+
+        if ($this->type === 'money') {
+            $cents = (int) $stored;
+
+            return intdiv($cents, 100) . ',' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+        }
+
+        return (string) $stored;
+    }
+
+    /** The value to show in a list. */
+    public function displayValue(mixed $stored): string
+    {
+        if ($stored === null) {
+            return '—';
+        }
+
+        if ($this->type === 'money') {
+            $cents = (int) $stored;
+
+            return intdiv($cents, 100) . ',' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT) . ' €';
+        }
+
+        if ($this->type === 'bool') {
+            return $stored ? 'yes' : 'no';
+        }
+
+        $text = (string) $stored;
+
+        return mb_strlen($text) > 60 ? mb_substr($text, 0, 57) . '…' : $text;
+    }
+
+    public function assertWritable(): void
+    {
+        if (!preg_match('/^[a-z_][a-z0-9_]*$/', $this->name)) {
+            throw new HttpError(
+                500,
+                'E_ADMIN_FIELD_INVALID',
+                'A field name is not a column name.',
+                'Name fields with lowercase letters, digits and underscores: they become SQL columns.',
+            );
+        }
+    }
+}
