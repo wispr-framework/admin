@@ -16,12 +16,17 @@ final class Field
 {
     /**
      * @param list<string> $rules a subset of: required, email, url, int, money, max:255
+     * @param list<array{value: int|string, label: string}> $options for `select`:
+     *        the only values this column may take. The application builds the list
+     *        once, from its own tables; the request picks from it, and nothing else.
+     *        A select is therefore both a label for a human and a whitelist.
      */
     public function __construct(
         public readonly string $name,
         public readonly string $label,
         public readonly string $type = 'text',
         public readonly array $rules = [],
+        public readonly array $options = [],
     ) {
     }
 
@@ -74,6 +79,19 @@ final class Field
             }
         }
 
+        if ($this->type === 'select') {
+            foreach ($this->options as $option) {
+                if ((string) $option['value'] === $value) {
+                    // the option's own value, so an int column stays an int
+                    return ['value' => $option['value'], 'error' => null];
+                }
+            }
+
+            // Not in the list means forged: the browser can only send what the
+            // select offered, so anything else was typed by hand.
+            return ['value' => null, 'error' => $this->label . ' is not one of the listed choices.'];
+        }
+
         return match ($this->type) {
             'int' => ['value' => (int) $value, 'error' => null],
             // Money arrives as "89,00" or "89.00" and is stored in cents.
@@ -116,6 +134,18 @@ final class Field
     {
         if ($stored === null) {
             return '—';
+        }
+
+        if ($this->type === 'select') {
+            foreach ($this->options as $option) {
+                if ((string) $option['value'] === (string) $stored) {
+                    return (string) $option['label'];
+                }
+            }
+
+            // The row points at something the application no longer lists: show
+            // the number rather than a lie, and let a human decide.
+            return (string) $stored;
         }
 
         if ($this->type === 'money') {

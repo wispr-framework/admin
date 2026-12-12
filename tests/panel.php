@@ -25,6 +25,14 @@ $db->schema()->create('gifts', static function (Wispr\Database\Table $t): void {
     $t->id();
     $t->string('name', 200);
     $t->integer('price_cents');
+    $t->integer('owner_id')->nullable();
+    $t->timestamp('created_at')->nullable();
+});
+
+$db->schema()->create('owned_items', static function (Wispr\Database\Table $t): void {
+    $t->id();
+    $t->string('name', 200);
+    $t->integer('owner_id')->nullable();
     $t->timestamp('created_at')->nullable();
 });
 
@@ -82,6 +90,26 @@ $panel->delete($resource, 1);
 $harness->ok('a delete removes it', $db->table('gifts')->count() === 0);
 
 echo "\ncolumns cannot be invented\n";
+$owned = new Resource(
+    name: 'owned',
+    table: 'owned_items',
+    label: 'Owned',
+    fields: [
+        new Field('name', 'Name', 'text', ['required']),
+        new Field('owner_id', 'Owner', 'select', ['required'], [
+            ['value' => 4, 'label' => 'Kevin (@kevin)'],
+            ['value' => 9, 'label' => 'Gru (@gru)'],
+        ]),
+    ],
+    columns: ['name', 'owner_id'],
+);
+
+$accepted = $panel->create($owned, ['name' => 'A pan', 'owner_id' => '9']);
+$harness->ok('a select writes a listed value', $accepted['errors'] === [] && $accepted['id'] !== null);
+
+$forged = $panel->create($owned, ['name' => 'A pan', 'owner_id' => '77']);
+$harness->ok('and refuses one nobody listed', isset($forged['errors']['owner_id']));
+
 $harness->ok('a bad field name is refused at declaration', $status(static fn () => (new Resource('x', 'gifts', 'X', [new Field('not a column', 'Bad')], ['not a column']))->fieldsByName()) === 'E_ADMIN_FIELD_INVALID');
 
 exit($harness->report());

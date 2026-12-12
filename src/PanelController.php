@@ -31,7 +31,13 @@ final class PanelController
     {
         $this->panel->authorize($request);
 
-        return Response::html(Views::index($this->panel));
+        $counts = [];
+
+        foreach ($this->panel->resources() as $resource) {
+            $counts[$resource->name] = $this->panel->count($resource);
+        }
+
+        return Response::html(Views::index($this->panel, $counts));
     }
 
     #[Get('/admin/{resource}')]

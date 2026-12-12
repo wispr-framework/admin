@@ -12,16 +12,36 @@ namespace Wispr\Admin;
  */
 final class Views
 {
-    public static function index(Panel $panel): string
+    /**
+     * @param array<string, int> $counts rows per resource name, so the index says
+     *        something instead of listing one link
+     */
+    public static function index(Panel $panel, array $counts = []): string
     {
         $items = '';
 
         foreach ($panel->resources() as $resource) {
-            $items .= '<li><a href="/admin/' . e($resource->name) . '">' . e($resource->label) . '</a>'
-                . '<span class="muted">' . e($resource->table) . '</span></li>';
+            // The table name is only worth printing when it says something the
+            // label does not: "Gifts gifts" is a stutter, not information.
+            $table = strtolower($resource->label) === $resource->table || $resource->name === $resource->table
+                ? ''
+                : ' <span class="muted">' . e($resource->table) . '</span>';
+
+            $count = $counts[$resource->name] ?? null;
+            $rows = $count === null ? '' : '<span class="muted">' . $count . ($count === 1 ? ' row' : ' rows') . '</span>';
+
+            $items .= '<li><a href="/admin/' . e($resource->name) . '">' . e($resource->label) . '</a>' . $table
+                . $rows
+                . '<span class="actions"><a href="/admin/' . e($resource->name) . '/new">New</a></span></li>';
         }
 
-        return self::page('Admin', '<h1>Admin</h1><ul class="resources">' . $items . '</ul>');
+        return self::page(
+            'Admin',
+            '<h1>Admin</h1>'
+            . '<p class="lede">What this application declares. The panel writes the columns a resource '
+            . 'names, and nothing else.</p>'
+            . '<ul class="resources">' . $items . '</ul>',
+        );
     }
 
     /** @param list<array<string, mixed>> $rows */
@@ -110,6 +130,7 @@ final class Views
 
             $fields .= match ($field->type) {
                 'textarea' => '<textarea id="' . e($id) . '" name="' . e($field->name) . '" rows="4">' . e($value) . '</textarea>',
+                'select' => '<select id="' . e($id) . '" name="' . e($field->name) . '">' . self::options($field, $value) . '</select>',
                 'bool' => '<input type="checkbox" id="' . e($id) . '" name="' . e($field->name) . '" value="1"'
                     . ($stored ? ' checked' : '') . '>',
                 default => '<input id="' . e($id) . '" name="' . e($field->name) . '" type="text" value="' . e($value) . '">',
@@ -129,6 +150,26 @@ final class Views
             . $fields
             . '<button type="submit">Save</button></form>',
         );
+    }
+
+    /**
+     * The options of a select, with the current value marked.
+     *
+     * An optional select gets an empty choice: a gift may belong to no event, and
+     * a form that forces a choice invents a relation the row never had.
+     */
+    private static function options(Field $field, string $current): string
+    {
+        $html = $field->required() ? '' : '<option value="">—</option>';
+
+        foreach ($field->options as $option) {
+            $value = (string) $option['value'];
+
+            $html .= '<option value="' . e($value) . '"' . ($value === $current ? ' selected' : '') . '>'
+                . e((string) $option['label']) . '</option>';
+        }
+
+        return $html;
     }
 
     public static function missing(Resource $resource): string

@@ -96,6 +96,12 @@ final class Panel
         return $query->get();
     }
 
+    /** How many rows the table holds — the one number an index page can honestly show. */
+    public function count(Resource $resource): int
+    {
+        return $this->db->table($resource->table)->count();
+    }
+
     /** @return array<string, mixed>|null */
     public function find(Resource $resource, int $id): ?array
     {
