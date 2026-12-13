@@ -51,6 +51,7 @@ final class PanelController
             $this->panel->rows($definition),
             $this->csrf->token(),
             isset($request->query['saved']) ? (string) $request->query['saved'] : null,
+            $this->panel->layoutFor(),
         ));
     }
 

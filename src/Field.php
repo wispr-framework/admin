@@ -15,7 +15,8 @@ use Wispr\HttpError;
 final class Field
 {
     /**
-     * @param list<string> $rules a subset of: required, email, url, int, money, max:255
+     * @param list<string> $rules a subset of: required, email, url, int, money, max:N
+     *        (a url defaults to 2048, everything else to 255)
      * @param list<array{value: int|string, label: string}> $options for `select`:
      *        the only values this column may take. The application builds the list
      *        once, from its own tables; the request picks from it, and nothing else.
@@ -43,7 +44,11 @@ final class Field
             }
         }
 
-        return 255;
+        // A URL is not a sentence. Shop links are routinely longer than 255 characters
+        // — a slug, a ref, a query — and 255 was a guess taken from a VARCHAR no
+        // migration in this project ever used (gifts.url is TEXT). The limit that
+        // matters is the one the column really has.
+        return $this->type === 'url' ? 2048 : 255;
     }
 
     /**

@@ -112,6 +112,55 @@ $harness->ok('and refuses one nobody listed', isset($forged['errors']['owner_id'
 
 $harness->ok('a bad field name is refused at declaration', $status(static fn () => (new Resource('x', 'gifts', 'X', [new Field('not a column', 'Bad')], ['not a column']))->fieldsByName()) === 'E_ADMIN_FIELD_INVALID');
 
+echo "\nthe application can act on a written row\n";
+
+// Copying a picture, indexing a text: the panel knows nothing about what a row means,
+// so it offers seams and the application fills them.
+$seen = [];
+$hooked = (new Panel($db))->add($resource)->allow(static fn (): bool => true)
+    ->afterWrite(static function (string $name, int $id, array $values) use (&$seen): void {
+        $seen[] = ['write', $name, $id, $values['name'] ?? null];
+    })
+    ->afterDelete(static function (string $name, int $id, ?array $row) use (&$seen): void {
+        $seen[] = ['delete', $name, $id, $row['name'] ?? null];
+    });
+
+$made = $hooked->create($resource, ['name' => 'Hooked pan', 'price_cents' => '5,00']);
+$harness->ok('afterWrite sees the new row', $seen[0] === ['write', 'gifts', $made['id'], 'Hooked pan']);
+
+$hooked->update($resource, (int) $made['id'], ['name' => 'Hooked pan 2', 'price_cents' => '6,00']);
+$harness->ok('and the update', end($seen) === ['write', 'gifts', $made['id'], 'Hooked pan 2']);
+
+$hooked->delete($resource, (int) $made['id']);
+$harness->ok('afterDelete hands back the row it removed', end($seen) === ['delete', 'gifts', $made['id'], 'Hooked pan 2']);
+
+echo "\na link is not a sentence\n";
+
+// The first version capped every field at 255 characters; a real Amazon address is
+// longer than that, and the form refused it with a message about a limit nobody set.
+$db->schema()->create('links', static function (Wispr\Database\Table $t): void {
+    $t->id();
+    $t->text('url');
+    $t->timestamp('created_at')->nullable();
+});
+
+$link = new Resource(
+    name: 'links',
+    table: 'links',
+    label: 'Links',
+    fields: [new Field('url', 'Link', 'url', ['required'])],
+    columns: ['url'],
+);
+
+$long = 'https://www.amazon.fr/LENCENT-Transmetteur-Bluetooth-Adaptateur/dp/B0BTYCRJSS/ref=sr_1_1_sspa?'
+    . str_repeat('crid=2WQ8ZK4M9PLQV&', 12) . 'th=1';
+$accepted = $panel->create($link, ['url' => $long]);
+$harness->ok('a link longer than 255 characters is written', mb_strlen($long) > 255 && $accepted['errors'] === []);
+$harness->ok('and stored whole', ($db->table('links')->where('id', $accepted['id'])->first()['url'] ?? '') === $long);
+
+$absurd = $panel->create($link, ['url' => 'https://example.test/' . str_repeat('a', 2100)]);
+$harness->ok('but not one of two thousand', isset($absurd['errors']['url']));
+
 echo "\nthe panel is personal: an owner sees, edits and deletes their own rows\n";
 
 // A signed-in visitor is not an administrator. The scope is applied by one query
@@ -168,5 +217,10 @@ $wrapped = (new Panel($db))->add($personal)->layout(static fn (string $title, st
 $html = Wispr\Admin\Views::index($wrapped, [], $wrapped->layoutFor());
 $harness->ok('a layout replaces the standalone document', str_starts_with($html, '<shell>') && !str_contains($html, '<!doctype html>'));
 $harness->ok('with no layout it is still a document of its own', str_contains(Wispr\Admin\Views::index($wrapped, []), '<!doctype html>'));
+
+// The list is the screen people see most, and it was the one left out: its content
+// arrived without the shell, so the title sat on the left edge at 25px.
+$listed = Wispr\Admin\Views::list($personal, [], 'tok', null, $wrapped->layoutFor());
+$harness->ok('the list wears the shell too', str_starts_with($listed, '<shell>'));
 
 exit($harness->report());

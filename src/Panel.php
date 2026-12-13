@@ -29,6 +29,12 @@ final class Panel
     /** @var callable(string, string): string|null */
     private $layout = null;
 
+    /** @var callable(string, int, array<string, mixed>): void|null */
+    private $afterWrite = null;
+
+    /** @var callable(string, int, array<string, mixed>|null): void|null */
+    private $afterDelete = null;
+
     public function __construct(private readonly Connection $db)
     {
     }
@@ -76,6 +82,29 @@ final class Panel
     public function layout(callable $layout): self
     {
         $this->layout = $layout;
+
+        return $this;
+    }
+
+    /**
+     * Something to do once a row has been written — copy a picture, index a text.
+     *
+     * The panel knows nothing about what a row means; the application does. This is the
+     * seam where it can act without the panel growing a feature per column.
+     *
+     * @param callable(string, int, array<string, mixed>): void $after
+     */
+    public function afterWrite(callable $after): self
+    {
+        $this->afterWrite = $after;
+
+        return $this;
+    }
+
+    /** @param callable(string, int, array<string, mixed>|null): void $after the row as it was */
+    public function afterDelete(callable $after): self
+    {
+        $this->afterDelete = $after;
 
         return $this;
     }
@@ -199,7 +228,13 @@ final class Panel
             $values['created_at'] ??= gmdate('Y-m-d H:i:s');
         }
 
-        return ['errors' => [], 'id' => $this->db->table($resource->table)->insert($values)];
+        $id = $this->db->table($resource->table)->insert($values);
+
+        if ($this->afterWrite !== null) {
+            ($this->afterWrite)($resource->name, $id, $values);
+        }
+
+        return ['errors' => [], 'id' => $id];
     }
 
     /**
@@ -222,12 +257,24 @@ final class Panel
 
         $this->query($resource)->where('id', $id)->update($values);
 
+        if ($this->afterWrite !== null) {
+            ($this->afterWrite)($resource->name, $id, $values);
+        }
+
         return ['errors' => []];
     }
 
     public function delete(Resource $resource, int $id): void
     {
+        // Read before the row is gone: the callback is often there to remove what the
+        // row pointed at, and the row is the only place that says what it was.
+        $row = $this->find($resource, $id);
+
         $this->query($resource)->where('id', $id)->delete();
+
+        if ($this->afterDelete !== null) {
+            ($this->afterDelete)($resource->name, $id, $row);
+        }
     }
 
     /**
