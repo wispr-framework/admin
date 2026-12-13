@@ -25,7 +25,24 @@ final class Resource
         public readonly array $columns,
         public readonly string $orderBy = 'id',
         public readonly bool $newestFirst = true,
+        /**
+         * The column that says who a row belongs to, when the panel is scoped to the
+         * signed-in owner. Null means the resource is not personal: every row is
+         * visible to whoever the gate let in.
+         */
+        public readonly ?string $ownerColumn = null,
+        /**
+         * Whether the table carries created_at. The panel fills it on insert for a
+         * table that has it; a lookup table that does not would break on a column
+         * nobody declared.
+         */
+        public readonly bool $timestamped = true,
     ) {
+    }
+
+    public function owned(): bool
+    {
+        return $this->ownerColumn !== null;
     }
 
     public function field(string $name): ?Field

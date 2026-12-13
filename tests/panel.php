@@ -112,4 +112,61 @@ $harness->ok('and refuses one nobody listed', isset($forged['errors']['owner_id'
 
 $harness->ok('a bad field name is refused at declaration', $status(static fn () => (new Resource('x', 'gifts', 'X', [new Field('not a column', 'Bad')], ['not a column']))->fieldsByName()) === 'E_ADMIN_FIELD_INVALID');
 
+echo "\nthe panel is personal: an owner sees, edits and deletes their own rows\n";
+
+// A signed-in visitor is not an administrator. The scope is applied by one query
+// builder, so a new operation cannot forget it.
+$personal = new Resource(
+    name: 'owned',
+    table: 'owned_items',
+    label: 'Owned',
+    fields: [new Field('name', 'Name', 'text', ['required'])],
+    columns: ['name'],
+    ownerColumn: 'owner_id',
+);
+
+$kin = (new Panel($db))->add($personal)->allow(static fn (): bool => true)->scope(static fn (): int => 4);
+$gru = (new Panel($db))->add($personal)->allow(static fn (): bool => true)->scope(static fn (): int => 9);
+
+$kinRow = $kin->create($personal, ['name' => "Kevin's pan", 'owner_id' => '9']);
+$gruRow = $gru->create($personal, ['name' => "Gru's pan"]);
+
+$harness->ok('a forged owner in the request is ignored', (int) $db->table('owned_items')->where('id', $kinRow['id'])->first()['owner_id'] === 4);
+$harness->ok('the panel writes its own owner', (int) $db->table('owned_items')->where('id', $gruRow['id'])->first()['owner_id'] === 9);
+$harness->ok('one owner sees one row', count($kin->rows($personal)) === 1 && $kin->rows($personal)[0]['name'] === "Kevin's pan");
+$harness->ok('and counts one row', $kin->count($personal) === 1);
+$harness->ok("somebody else's row is not found", $kin->find($personal, (int) $gruRow['id']) === null);
+$harness->ok('and an update through it changes nothing', $kin->update($personal, (int) $gruRow['id'], ['name' => 'Stolen'])['errors'] === []
+    && $db->table('owned_items')->where('id', $gruRow['id'])->first()['name'] === "Gru's pan");
+
+$kin->delete($personal, (int) $gruRow['id']);
+$harness->ok('and a delete leaves it standing', $db->table('owned_items')->where('id', $gruRow['id'])->first() !== null);
+
+$nobody = (new Panel($db))->add($personal)->allow(static fn (): bool => true);
+$harness->ok('a personal resource with nobody behind it is refused, not shown', $status(static fn () => $nobody->rows($personal)) === 'E_ADMIN_UNAUTHORIZED');
+
+echo "\na table without created_at is not asked for one\n";
+$db->schema()->create('lookups', static function (Wispr\Database\Table $t): void {
+    $t->id();
+    $t->string('name', 80);
+});
+
+$lookup = new Resource(
+    name: 'lookups',
+    table: 'lookups',
+    label: 'Lookups',
+    fields: [new Field('name', 'Name', 'text', ['required'])],
+    columns: ['name'],
+    timestamped: false,
+);
+
+$made = $nobody->create($lookup, ['name' => 'Anniversaires']);
+$harness->ok('no created_at is invented for it', $made['errors'] === [] && $db->table('lookups')->count() === 1);
+
+echo "\nthe panel can wear the application's shell\n";
+$wrapped = (new Panel($db))->add($personal)->layout(static fn (string $title, string $content): string => '<shell>' . $title . '</shell>');
+$html = Wispr\Admin\Views::index($wrapped, [], $wrapped->layoutFor());
+$harness->ok('a layout replaces the standalone document', str_starts_with($html, '<shell>') && !str_contains($html, '<!doctype html>'));
+$harness->ok('with no layout it is still a document of its own', str_contains(Wispr\Admin\Views::index($wrapped, []), '<!doctype html>'));
+
 exit($harness->report());

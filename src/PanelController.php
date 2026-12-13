@@ -37,7 +37,7 @@ final class PanelController
             $counts[$resource->name] = $this->panel->count($resource);
         }
 
-        return Response::html(Views::index($this->panel, $counts));
+        return Response::html(Views::index($this->panel, $counts, $this->panel->layoutFor()));
     }
 
     #[Get('/admin/{resource}')]
@@ -70,7 +70,7 @@ final class PanelController
             }
         }
 
-        return Response::html(Views::form($definition, null, [], $this->csrf->token(), $defaults));
+        return Response::html(Views::form($definition, null, [], $this->csrf->token(), $defaults, [], $this->panel->layoutFor()));
     }
 
     #[Post('/admin/{resource}')]
@@ -83,7 +83,7 @@ final class PanelController
         $result = $this->panel->create($definition, $request->post);
 
         if ($result['errors'] !== []) {
-            return Response::html(Views::form($definition, null, $result['errors'], $this->csrf->token(), [], $request->post), 422);
+            return Response::html(Views::form($definition, null, $result['errors'], $this->csrf->token(), [], $request->post, $this->panel->layoutFor()), 422);
         }
 
         return Response::redirect('/admin/' . rawurlencode($definition->name) . '?saved=1');
@@ -97,10 +97,10 @@ final class PanelController
         $row = $this->panel->find($definition, $id);
 
         if ($row === null) {
-            return Response::html(Views::missing($definition), 404);
+            return Response::html(Views::missing($definition, $this->panel->layoutFor()), 404);
         }
 
-        return Response::html(Views::form($definition, $row, [], $this->csrf->token()));
+        return Response::html(Views::form($definition, $row, [], $this->csrf->token(), [], [], $this->panel->layoutFor()));
     }
 
     #[Post('/admin/{resource}/{id}')]
@@ -112,13 +112,13 @@ final class PanelController
         $row = $this->panel->find($definition, $id);
 
         if ($row === null) {
-            return Response::html(Views::missing($definition), 404);
+            return Response::html(Views::missing($definition, $this->panel->layoutFor()), 404);
         }
 
         $result = $this->panel->update($definition, $id, $request->post);
 
         if ($result['errors'] !== []) {
-            return Response::html(Views::form($definition, $row, $result['errors'], $this->csrf->token(), [], $request->post), 422);
+            return Response::html(Views::form($definition, $row, $result['errors'], $this->csrf->token(), [], $request->post, $this->panel->layoutFor()), 422);
         }
 
         return Response::redirect('/admin/' . rawurlencode($definition->name) . '?saved=1');

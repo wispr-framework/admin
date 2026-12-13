@@ -23,6 +23,12 @@ final class Panel
     /** @var callable(Request): bool|null */
     private $gate = null;
 
+    /** @var callable(): (int|string|null)|null */
+    private $owner = null;
+
+    /** @var callable(string, string): string|null */
+    private $layout = null;
+
     public function __construct(private readonly Connection $db)
     {
     }
@@ -47,6 +53,70 @@ final class Panel
         $this->gate = $gate;
 
         return $this;
+    }
+
+    /**
+     * Make the panel personal: every resource that declares an owner column shows,
+     * edits and deletes only the rows whose column matches this id.
+     *
+     * A signed-in user is not an administrator — that confusion is how one visitor saw
+     * another's gifts — so the panel defaults to the rows you own and the application
+     * decides, with its gate, whether there is a wider surface.
+     *
+     * @param callable(): (int|string|null) $owner
+     */
+    public function scope(callable $owner): self
+    {
+        $this->owner = $owner;
+
+        return $this;
+    }
+
+    /** @param callable(string, string): string $layout wraps the panel in the site's shell */
+    public function layout(callable $layout): self
+    {
+        $this->layout = $layout;
+
+        return $this;
+    }
+
+    /** @return callable(string, string): string|null */
+    public function layoutFor(): ?callable
+    {
+        return $this->layout;
+    }
+
+    private function ownerId(): int|string|null
+    {
+        return $this->owner === null ? null : ($this->owner)();
+    }
+
+    /**
+     * The builder every read and write starts from: one place that applies the owner
+     * filter, so a new operation cannot forget it.
+     */
+    private function query(Resource $resource): \Wispr\Database\Query
+    {
+        $query = $this->db->table($resource->table);
+
+        if (!$resource->owned()) {
+            return $query;
+        }
+
+        $owner = $this->ownerId();
+
+        // A personal resource with nobody behind it is a programming error, not an
+        // empty list: saying so is better than showing every row.
+        if ($owner === null) {
+            throw new HttpError(
+                401,
+                'E_ADMIN_UNAUTHORIZED',
+                'This panel needs a signed-in owner.',
+                'Sign in before opening a resource that belongs to somebody.',
+            );
+        }
+
+        return $query->where((string) $resource->ownerColumn, $owner);
     }
 
     public function authorize(Request $request): void
@@ -89,23 +159,22 @@ final class Panel
      */
     public function rows(Resource $resource): array
     {
-        $query = $this->db->table($resource->table)
+        return $this->query($resource)
             ->orderBy($resource->orderBy, $resource->newestFirst ? \SortDirection::Descending : \SortDirection::Ascending)
-            ->limit(50);
-
-        return $query->get();
+            ->limit(50)
+            ->get();
     }
 
     /** How many rows the table holds — the one number an index page can honestly show. */
     public function count(Resource $resource): int
     {
-        return $this->db->table($resource->table)->count();
+        return $this->query($resource)->count();
     }
 
     /** @return array<string, mixed>|null */
     public function find(Resource $resource, int $id): ?array
     {
-        return $this->db->table($resource->table)->where('id', $id)->first();
+        return $this->query($resource)->where('id', $id)->first();
     }
 
     /**
@@ -120,7 +189,15 @@ final class Panel
             return ['errors' => $errors, 'id' => null];
         }
 
-        $values['created_at'] ??= gmdate('Y-m-d H:i:s');
+        // The owner is never taken from the form: a request that could choose it
+        // could plant a row in somebody else's list.
+        if ($resource->owned()) {
+            $values[(string) $resource->ownerColumn] = $this->ownerId();
+        }
+
+        if ($resource->timestamped) {
+            $values['created_at'] ??= gmdate('Y-m-d H:i:s');
+        }
 
         return ['errors' => [], 'id' => $this->db->table($resource->table)->insert($values)];
     }
@@ -138,14 +215,19 @@ final class Panel
         }
 
         unset($values['created_at']);
-        $this->db->table($resource->table)->where('id', $id)->update($values);
+
+        if ($resource->owned()) {
+            unset($values[(string) $resource->ownerColumn]);
+        }
+
+        $this->query($resource)->where('id', $id)->update($values);
 
         return ['errors' => []];
     }
 
     public function delete(Resource $resource, int $id): void
     {
-        $this->db->table($resource->table)->where('id', $id)->delete();
+        $this->query($resource)->where('id', $id)->delete();
     }
 
     /**

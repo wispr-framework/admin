@@ -16,7 +16,7 @@ final class Views
      * @param array<string, int> $counts rows per resource name, so the index says
      *        something instead of listing one link
      */
-    public static function index(Panel $panel, array $counts = []): string
+    public static function index(Panel $panel, array $counts = [], ?callable $layout = null): string
     {
         $items = '';
 
@@ -41,11 +41,12 @@ final class Views
             . '<p class="lede">What this application declares. The panel writes the columns a resource '
             . 'names, and nothing else.</p>'
             . '<ul class="resources">' . $items . '</ul>',
+            $layout,
         );
     }
 
     /** @param list<array<string, mixed>> $rows */
-    public static function list(Resource $resource, array $rows, string $token, mixed $saved = null): string
+    public static function list(Resource $resource, array $rows, string $token, mixed $saved = null, ?callable $layout = null): string
     {
         $head = '<tr><th>#</th>';
 
@@ -88,6 +89,7 @@ final class Views
             . $notice
             . '<table><thead>' . $head . '</thead><tbody>' . $body . '</tbody></table>'
             . '<p class="muted">Showing at most 50 rows.</p>',
+            $layout,
         );
     }
 
@@ -106,6 +108,7 @@ final class Views
         string $token,
         array $defaults = [],
         array $submitted = [],
+        ?callable $layout = null,
     ): string {
         $action = $row === null
             ? '/admin/' . e($resource->name)
@@ -149,6 +152,7 @@ final class Views
             . '<input type="hidden" name="_token" value="' . e($token) . '">'
             . $fields
             . '<button type="submit">Save</button></form>',
+            $layout,
         );
     }
 
@@ -172,17 +176,26 @@ final class Views
         return $html;
     }
 
-    public static function missing(Resource $resource): string
+    public static function missing(Resource $resource, ?callable $layout = null): string
     {
         return self::page(
             'Not found',
             '<p class="back"><a href="/admin/' . e($resource->name) . '">' . e($resource->label) . '</a></p>'
             . '<h1>No such row</h1><p class="muted">It may have been deleted.</p>',
+            $layout,
         );
     }
 
-    private static function page(string $title, string $content): string
+    /**
+     * @param callable(string, string): string|null $layout the application's shell —
+     *        a panel that looks like another product is a panel people avoid
+     */
+    private static function page(string $title, string $content, ?callable $layout = null): string
     {
+        if ($layout !== null) {
+            return $layout($title . ' — Admin', $content);
+        }
+
         return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<title>' . e($title) . ' — Admin</title>'
