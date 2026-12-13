@@ -28,6 +28,12 @@ final class Field
         public readonly string $type = 'text',
         public readonly array $rules = [],
         public readonly array $options = [],
+        /**
+         * What an empty, optional field becomes. Null is the honest default — there is
+         * no value — but a column with NOT NULL needs something to write, and `''` is
+         * the empty answer a text column can hold.
+         */
+        public readonly ?string $default = null,
     ) {
     }
 
@@ -63,7 +69,7 @@ final class Field
         if ($value === '') {
             return $this->required()
                 ? ['value' => null, 'error' => $this->label . ' is required.']
-                : ['value' => null, 'error' => null];
+                : ['value' => $this->default, 'error' => null];
         }
 
         if (mb_strlen($value) > $this->max()) {

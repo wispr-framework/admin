@@ -112,6 +112,29 @@ $harness->ok('and refuses one nobody listed', isset($forged['errors']['owner_id'
 
 $harness->ok('a bad field name is refused at declaration', $status(static fn () => (new Resource('x', 'gifts', 'X', [new Field('not a column', 'Bad')], ['not a column']))->fieldsByName()) === 'E_ADMIN_FIELD_INVALID');
 
+echo "\nan empty optional field can still be a value\n";
+
+// A NOT NULL text column needs something to write, and `null` is not something. The
+// default says what an empty optional field becomes — '' for a link nobody gave.
+$db->schema()->create('notes', static function (Wispr\Database\Table $t): void {
+    $t->id();
+    $t->text('body');
+    $t->timestamp('created_at')->nullable();
+});
+
+$note = new Resource(
+    name: 'notes',
+    table: 'notes',
+    label: 'Notes',
+    fields: [new Field('body', 'Body', 'text', default: '')],
+    columns: ['body'],
+);
+
+$blank = $panel->create($note, ['body' => '']);
+$harness->ok('an empty optional field takes its default', $blank['errors'] === [], implode(', ', $blank['errors']));
+$harness->ok('and the row carries an empty string, not null',
+    $db->table('notes')->where('id', $blank['id'])->first()['body'] === '');
+
 echo "\nthe application can act on a written row\n";
 
 // Copying a picture, indexing a text: the panel knows nothing about what a row means,
