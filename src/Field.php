@@ -34,6 +34,35 @@ final class Field
          * the empty answer a text column can hold.
          */
         public readonly ?string $default = null,
+        /**
+         * A list-only column: never offered in the form, never written from a request.
+         * Used for computed cells such as a thumbnail, whose value is another column or
+         * the whole row.
+         */
+        public readonly bool $listedOnly = false,
+        /**
+         * `callable(mixed $value, array $row): string` returning trusted HTML for the
+         * LIST cell only. Null keeps the escaped text value. The callable lives in the
+         * application's PHP — no request value ever reaches it unescaped.
+         */
+        public readonly mixed $display = null,
+        /**
+         * `callable(string $value, array $row): string` rendered under the field, inside
+         * the same cell (made full-width). Trusted HTML built by the application: a
+         * preview, a hint that depends on the current value. Never fed directly by a
+         * request. The current row lets a preview fall back to another column.
+         */
+        public readonly mixed $after = null,
+        /** False keeps an after hint inside the field's own column instead of widening it. */
+        public readonly bool $afterWide = true,
+        /** For `file`: the HTML accept attribute (a hint for the picker; never trusted). */
+        public readonly string $accept = '',
+        /**
+         * For `file`: callable(int $id, array $file, array|null $row): string. It stores
+         * the upload and returns '' on success, or a human message for the form. The
+         * field itself is never written from the request text.
+         */
+        public readonly mixed $store = null,
     ) {
     }
 
@@ -88,6 +117,12 @@ final class Field
             if ($rule === 'int' && preg_match('/^-?\d+$/', $value) !== 1) {
                 return ['value' => null, 'error' => $this->label . ' must be a whole number.'];
             }
+
+            // A calendar can only offer real days, but the text input can be typed into:
+            // 2026-02-30 never happened and must not reach the column.
+            if ($rule === 'date' && !self::isDate($value)) {
+                return ['value' => null, 'error' => $this->label . ' must be a date (AAAA-MM-JJ).'];
+            }
         }
 
         if ($this->type === 'select') {
@@ -110,6 +145,16 @@ final class Field
             'url' => ['value' => $value, 'error' => null],
             default => ['value' => $value, 'error' => null],
         };
+    }
+
+    /** A date, and a day that exists in that month of that year. */
+    private static function isDate(string $value): bool
+    {
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $match) !== 1) {
+            return false;
+        }
+
+        return checkdate((int) $match[2], (int) $match[3], (int) $match[1]);
     }
 
     /** @return array{value: int|null, error: string|null} */

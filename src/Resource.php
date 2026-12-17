@@ -37,7 +37,43 @@ final class Resource
          * nobody declared.
          */
         public readonly bool $timestamped = true,
+        /**
+         * Soft delete: the row keeps existing, with deleted_at set, and leaves every list
+         * and every read. A promise on a deleted gift is not an orphan then — it is a
+         * promise on something the organiser took back, and putting it back is a click.
+         */
+        public readonly bool $softDelete = false,
+        /**
+         * The column a search box matches. One column, not a pile: a panel row is small
+         * and searching "pull" should find the pull, not every gift whose description
+         * mentions a pull.
+         */
+        public readonly string $searchable = '',
+        /**
+         * The columns a list cannot hide. The first one is the row's name; hiding it
+         * leaves a table of numbers.
+         */
+        public readonly array $mandatoryColumns = [],
+        /**
+         * Columns the form never sends, filled by the server on insert: a public
+         * identifier, a default state. A value may be a callable, called per row so two
+         * inserts in the same second do not share what the first one got. A field that
+         * also carries the column's name wins: a default only fills what is empty.
+         *
+         * @var array<string, mixed>
+         */
+        public readonly array $defaults = [],
+        /** Empty sort values (an event with no date) come after the others. */
+        public readonly bool $orderByNullsLast = false,
+        /** One row's name, for "New …" / "Edit …" / "Delete …"; defaults to the plural label. */
+        public readonly ?string $singular = null,
     ) {
+    }
+
+    /** The name of one row in headings and confirmation pages. */
+    public function singularLabel(): string
+    {
+        return $this->singular ?? $this->label;
     }
 
     public function owned(): bool
@@ -62,6 +98,10 @@ final class Resource
         $byName = [];
 
         foreach ($this->fields as $field) {
+            if ($field->listedOnly) {
+                continue;
+            }
+
             $field->assertWritable();
             $byName[$field->name] = $field;
         }

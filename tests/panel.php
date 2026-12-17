@@ -135,6 +135,38 @@ $harness->ok('an empty optional field takes its default', $blank['errors'] === [
 $harness->ok('and the row carries an empty string, not null',
     $db->table('notes')->where('id', $blank['id'])->first()['body'] === '');
 
+echo "\nserver-owned defaults fill what the form never sends\n";
+
+// A public identifier has no field in the form: the resource fills it on insert, and a
+// callable is called per row so two rows never share the identifier the first one got.
+$db->schema()->create('tickets', static function (Wispr\Database\Table $t): void {
+    $t->id();
+    $t->string('label', 100);
+    $t->string('public_id', 26);
+    $t->string('state', 12);
+    $t->timestamp('created_at')->nullable();
+});
+
+$ticket = new Resource(
+    name: 'tickets',
+    table: 'tickets',
+    label: 'Tickets',
+    fields: [new Field('label', 'Label', 'text', ['required'])],
+    columns: ['label'],
+    defaults: ['public_id' => static fn (): string => bin2hex(random_bytes(13)), 'state' => 'open'],
+);
+
+$one = $panel->create($ticket, ['label' => 'One']);
+$two = $panel->create($ticket, ['label' => 'Two']);
+$firstRow = $db->table('tickets')->where('id', $one['id'])->first();
+$secondRow = $db->table('tickets')->where('id', $two['id'])->first();
+$harness->ok('a default is written with the row', strlen((string) $firstRow['public_id']) === 26 && $firstRow['state'] === 'open');
+$harness->ok('a callable default runs per row', $firstRow['public_id'] !== $secondRow['public_id']);
+$sent = $panel->create($ticket, ['label' => 'Three', 'public_id' => 'chosen-by-the-form', 'state' => 'closed']);
+$thirdRow = $db->table('tickets')->where('id', $sent['id'])->first();
+$harness->ok('a column nobody declared a field for is never taken from the request',
+    $thirdRow['public_id'] !== 'chosen-by-the-form' && strlen((string) $thirdRow['public_id']) === 26 && $thirdRow['state'] === 'open');
+
 echo "\nthe application can act on a written row\n";
 
 // Copying a picture, indexing a text: the panel knows nothing about what a row means,
@@ -245,5 +277,86 @@ $harness->ok('with no layout it is still a document of its own', str_contains(Wi
 // arrived without the shell, so the title sat on the left edge at 25px.
 $listed = Wispr\Admin\Views::list($personal, [], 'tok', null, $wrapped->layoutFor());
 $harness->ok('the list wears the shell too', str_starts_with($listed, '<shell>'));
+
+echo "\nsome rows refuse to be deleted, and the batch asks first\n";
+// A guard is a rule the panel cannot know: the application says which rows are protected,
+// and a batch asks about all of them before it deletes the first.
+$db->table('gifts')->insert(['name' => 'Pledged pan', 'price_cents' => 100]);
+$db->table('gifts')->insert(['name' => 'Free pan', 'price_cents' => 100]);
+$pledgedId = (int) $db->table('gifts')->where('name', 'Pledged pan')->first()['id'];
+$freeId = (int) $db->table('gifts')->where('name', 'Free pan')->first()['id'];
+
+$guarded = (new Panel($db))->add($resource)->allow(static fn (): bool => true)
+    ->beforeDelete(static function (Resource $definition, int $id, ?array $row): void {
+        if (($row['name'] ?? '') === 'Pledged pan') {
+            throw new HttpError(409, 'E_TEST_PLEDGED', 'That row carries a promise.', 'Withdraw it first.');
+        }
+    });
+
+$refused = null;
+
+try {
+    $guarded->delete($resource, $pledgedId);
+} catch (HttpError $e) {
+    $refused = $e->errorCode;
+}
+
+$harness->ok('a guarded row throws its own code', $refused === 'E_TEST_PLEDGED');
+$harness->ok('and it is still there', $db->table('gifts')->where('id', $pledgedId)->first() !== null);
+
+$alsoRefused = null;
+
+try {
+    $guarded->assertDeletable($resource, $pledgedId);
+} catch (HttpError $e) {
+    $alsoRefused = $e->errorCode;
+}
+
+$harness->ok('the batch asks before it starts', $alsoRefused === 'E_TEST_PLEDGED');
+$harness->ok('a row nobody guards passes the question', $guarded->assertDeletable($resource, $freeId) === null);
+
+$guarded->delete($resource, $freeId);
+$harness->ok('and the unguarded one goes', $db->table('gifts')->where('id', $freeId)->first() === null);
+
+/* ---------------------------------------------------------------- files -- */
+
+echo "\nfile fields: stored through the callback, never as text\n";
+
+$seen = null;
+$withFile = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required', 'max:200']),
+        new Field('price_cents', 'Price', 'money'),
+        new Field('image_local', 'Photo', 'file', [], store: static function (int $id, array $file, ?array $row) use (&$seen): string {
+            $seen = ['id' => $id, 'name' => $file['name'] ?? '', 'has_row' => $row !== null];
+
+            return '';
+        }),
+    ],
+    columns: ['name', 'price_cents'],
+);
+$filePanel = (new Panel($db))->add($withFile);
+$fileCreated = $filePanel->create($withFile, ['name' => 'Photo pan', 'price_cents' => '5,00'], ['image_local' => ['name' => 'photo.png', 'error' => UPLOAD_ERR_OK]]);
+$harness->ok('the store callback receives the new id and upload', $fileCreated['errors'] === [] && $seen === ['id' => $fileCreated['id'], 'name' => 'photo.png', 'has_row' => true]);
+$harness->ok('the file name is not written as a column value', $db->table('gifts')->where('id', $fileCreated['id'])->first()['image_local'] ?? null === null);
+
+$refusedFile = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required', 'max:200']),
+        new Field('price_cents', 'Price', 'money'),
+        new Field('image_local', 'Photo', 'file', [], store: static fn (int $id, array $file, ?array $row): string => 'Image refused.'),
+    ],
+    columns: ['name'],
+);
+$before = $db->table('gifts')->count();
+$refund = (new Panel($db))->add($refusedFile)->create($refusedFile, ['name' => 'Bad photo', 'price_cents' => '2,00'], ['image_local' => ['name' => 'x.txt', 'error' => UPLOAD_ERR_OK]]);
+$harness->ok('a refused upload reports the field error', ($refund['errors']['image_local'] ?? '') === 'Image refused.' && $refund['id'] === null);
+$harness->ok('and a refused upload leaves no orphan row', $db->table('gifts')->count() === $before);
 
 exit($harness->report());

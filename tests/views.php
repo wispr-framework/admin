@@ -95,4 +95,86 @@ $index = Views::index((new Panel(Connection::sqlite(':memory:')))->add($withSele
 $h->ok('the index counts the rows', str_contains($index, '11 rows'));
 $h->ok('and never repeats the label as the table name', !str_contains($index, 'Gifts gifts'));
 
+// Deleting a row from the row itself: the row you look at is the row you may remove.
+$edit = Views::form($withSelect, ['id' => 7, 'name' => 'A pan'], [], 'tok');
+$h->ok('the edit page offers to delete the row', str_contains($edit, '/admin/' . $withSelect->name . '/7/delete'));
+$h->ok('a create page offers no delete', !str_contains(Views::form($withSelect, null, [], 'tok'), '/delete'));
+$confirm = Views::confirmDelete($withSelect, ['id' => 7, 'name' => 'A pan'], 'tok');
+$h->ok('the confirmation names the row', str_contains($confirm, 'A pan'));
+$h->ok('the confirmation posts, it does not link', str_contains($confirm, 'method="post"'));
+$h->ok('no popup anywhere: a CSP would eat it', !str_contains(
+    Views::list($withSelect, [['id' => 7, 'name' => 'A pan']], 'tok'), 'onsubmit'));
+
+// A list-only column: trusted HTML for the cell, never a form input, never writable.
+$thumbRes = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required']),
+        new Field('thumb', 'Photo', 'text', listedOnly: true, display: static fn (mixed $v, array $row): string => '<span class="thumb-sm">' . htmlspecialchars((string) $row['name'], ENT_QUOTES) . '</span>'),
+    ],
+    columns: ['thumb', 'name'],
+);
+$thumbList = Views::list($thumbRes, [['id' => 1, 'name' => 'Lamp']], 'tok');
+$h->ok('a listed-only cell renders its display HTML', str_contains($thumbList, '<span class="thumb-sm">Lamp</span>'));
+$h->ok('and is absent from the form', !str_contains(Views::form($thumbRes, null, [], 'tok'), 'name="thumb"'));
+$h->ok('and is never writable', !array_key_exists('thumb', $thumbRes->fieldsByName()));
+
+// A file field: the form must be multipart, offer a file picker with accept, and
+// never write the stored file name into a text input.
+$fileRes = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required']),
+        new Field('image_local', 'Photo', 'file', [], accept: 'image/png,image/webp'),
+    ],
+    columns: ['name'],
+);
+$fileForm = Views::form($fileRes, ['id' => 3, 'name' => 'Lamp', 'image_local' => '01ID-abcdef012345.webp'], [], 'tok');
+$h->ok('a form with a file field is multipart', str_contains($fileForm, 'enctype="multipart/form-data"'));
+$h->ok('the file input carries its accept list', str_contains($fileForm, 'type="file"') && str_contains($fileForm, 'accept="image/png,image/webp"'));
+$h->ok('a normal form stays urlencoded', !str_contains(Views::form($resource, null, [], 'tok'), 'multipart/form-data'));
+$h->ok('a stored file name is not a text value', !str_contains($fileForm, 'value="01ID-abcdef012345.webp"') && !str_contains($fileForm, 'type="text" value="01ID'));
+$deleteInForm = Views::form($fileRes, ['id' => 3, 'name' => 'Lamp'], [], 'tok');
+$h->ok('the Save and Delete actions share one footer line inside the form',
+    str_contains($deleteInForm, '<div class="form-actions"><button type="submit">Save</button>')
+    && str_contains($deleteInForm, '/delete">Delete</a></div></form>'));
+$h->ok('a create form has no Delete in its footer',
+    !str_contains(Views::form($fileRes, null, [], 'tok'), '/delete'));
+
+// A translator drives every visible word of the panel, including the headings and
+// suffixes that used to be English-only.
+Wispr\Admin\Views::translator(static function (string $key, array $vars = []): string {
+    $words = [
+        'admin' => 'Gestion',
+        'new' => 'Nouveau',
+        'edit' => 'Modifier',
+        'delete' => 'Supprimer',
+        'row_one' => ':count ligne',
+        'row_many' => ':count lignes',
+        'lede' => 'Ce que cette application déclare.',
+        'breadcrumb' => 'Fil d’Ariane',
+    ];
+    $text = $words[$key] ?? $key;
+
+    foreach ($vars as $name => $value) {
+        $text = str_replace(':' . $name, (string) $value, $text);
+    }
+
+    return $text;
+});
+$translatedForm = Views::form($fileRes, null, [], 'tok');
+$h->ok('the form heading and crumbs use the translator', str_contains($translatedForm, 'Nouveau Gifts') && str_contains($translatedForm, 'Gestion'));
+$pdo = Connection::sqlite(':memory:');
+$pdo->pdo()->exec('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)');
+$panelForIndex = (new Panel($pdo))->add(new Resource(name: 't', table: 't', label: 'Choses', fields: [new Field('name', 'Nom')], columns: ['name']));
+$translatedIndex = Views::index($panelForIndex, ['t' => 2]);
+$h->ok('the index heading, lede and row count are translated',
+    str_contains($translatedIndex, '<h1>Gestion</h1>') && str_contains($translatedIndex, 'Ce que cette application déclare.')
+    && str_contains($translatedIndex, '2 lignes') && str_contains($translatedIndex, 'Fil d’Ariane'));
+Wispr\Admin\Views::translator(static fn (string $key, array $vars = []): string => $key);
+
 exit($h->report());
