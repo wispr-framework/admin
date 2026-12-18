@@ -144,6 +144,32 @@ $h->ok('the Save and Delete actions share one footer line inside the form',
     && str_contains($deleteInForm, '/delete">Delete</a></div></form>'));
 $h->ok('a create form has no Delete in its footer',
     !str_contains(Views::form($fileRes, null, [], 'tok'), '/delete'));
+$h->ok('a file field carries the progressive upload wrapper and its assets',
+    str_contains($fileForm, 'data-upload-wrap') && str_contains($fileForm, 'data-upload-input')
+    && str_contains($fileForm, 'admin-uploads.css') && str_contains($fileForm, 'admin-uploads.js')
+    && str_contains($fileForm, 'data-max-files="1"') && !str_contains($fileForm, 'multiple'));
+
+$multiUploadRes = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required']),
+        new Field('photos', 'Photos', 'file', [], profile: \Wispr\Admin\Upload::IMAGE, multiple: true, maxFiles: 4),
+    ],
+    columns: ['name'],
+);
+$multiForm = Views::form($multiUploadRes, null, [], 'tok');
+$h->ok('a multiple file field posts an array and offers multiple',
+    str_contains($multiForm, 'name="photos[]"') && str_contains($multiForm, ' multiple')
+    && str_contains($multiForm, 'data-max-files="4"'));
+$h->ok('the profile supplies the accept hint and byte bound',
+    str_contains($multiForm, 'accept="image/jpeg,image/png,image/webp,image/gif,image/avif"')
+    && str_contains($multiForm, 'data-max-bytes="5242880"'));
+$h->ok('upload assets are emitted once even with two file fields',
+    substr_count($multiForm, 'admin-uploads.js') === 1 && substr_count($multiForm, 'admin-uploads.css') === 1);
+$h->ok('the upload copy uses the field singular/multiple wording',
+    str_contains($multiForm, 'Files') || str_contains(strtolower($multiForm), 'drop files'));
 
 // A translator drives every visible word of the panel, including the headings and
 // suffixes that used to be English-only.

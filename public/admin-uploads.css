@@ -1,0 +1,174 @@
+/*
+ * wispr/admin — progressive file upload field.
+ *
+ * Without JavaScript the real <input type="file"> stays visible and usable. With
+ * admin-uploads.js the wrapper gets .is-enhanced: the copy is shown and the input
+ * transparently covers the drop zone, so the whole area opens the picker.
+ * No :root tokens: the application's palette stays the only palette.
+ */
+.uploadwrap { display: grid; gap: 8px; min-width: 0; }
+
+.uploadfield { position: relative; display: block; }
+
+.uploadcopy { display: none; }
+
+.uploadinput {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line, #e3ded2);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: var(--ink, #141916);
+  font: inherit;
+}
+
+.uploadwrap.is-enhanced .uploadfield { position: relative; }
+
+.uploadwrap.is-enhanced .uploadcopy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--accent-line, var(--accent, #1f5c48));
+  border-radius: 12px;
+  background: var(--accent-soft, #e4efe9);
+  color: var(--ink, #141916);
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease;
+}
+
+.uploadwrap.is-enhanced .uploadfield:hover .uploadcopy,
+.uploadwrap.is-enhanced .uploadfield:focus-within .uploadcopy {
+  border-color: var(--accent, #1f5c48);
+  background: var(--surface, #fff);
+}
+
+.uploadwrap.is-enhanced .uploadfield.is-dragover .uploadcopy {
+  border-style: solid;
+  border-color: var(--accent, #1f5c48);
+  background: var(--accent-soft, #e4efe9);
+}
+
+.uploadwrap.is-enhanced .uploadfield.is-full .uploadcopy {
+  border-style: solid;
+  border-color: var(--line, #e3ded2);
+  background: var(--surface, #fff);
+}
+
+.uploadwrap.is-enhanced .uploadinput {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.uploadicon { flex: none; width: 40px; height: 40px; }
+.uploadicon svg { display: block; width: 100%; height: 100%; }
+.upload-frame { fill: var(--surface, #fff); stroke: var(--accent, #1f5c48); stroke-width: 2; }
+.upload-dot { fill: var(--accent, #1f5c48); opacity: .65; }
+.upload-line { fill: none; stroke: var(--accent, #1f5c48); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.uploadwords { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.uploadtitle { font-size: 14px; font-weight: 650; }
+.uploadbrowse { color: var(--muted, #5e685f); font-size: 12.5px; }
+
+.uploadcount {
+  margin-left: auto;
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--line, #e3ded2);
+  border-radius: 99px;
+  background: var(--surface, #fff);
+  color: var(--muted, #5e685f);
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.uploadlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.uploadlist[hidden] { display: none !important; }
+
+.uploaditem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e3ded2);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.uploadthumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--accent-soft, #e4efe9);
+  color: var(--accent, #1f5c48);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+.uploadthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.uploadinfo { min-width: 0; flex: 1; }
+.uploadname {
+  display: block;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.uploadmeta { display: block; margin-top: 1px; color: var(--muted, #5e685f); font-size: 12px; }
+
+.uploadremove {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line, #e3ded2);
+  border-radius: 99px;
+  background: var(--surface, #fff);
+  color: var(--muted, #5e685f);
+  font: 700 17px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.uploadremove:hover {
+  border-color: var(--danger, #9f2f24);
+  background: var(--danger-soft, #fbece9);
+  color: var(--danger, #9f2f24);
+}
+
+.uploaderror {
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--danger, #9f2f24);
+  border-radius: 10px;
+  background: var(--danger-soft, #fbece9);
+  color: var(--danger, #9f2f24);
+  font-size: 12.5px;
+}
+.uploaderror[hidden] { display: none !important; }
+
+@media (max-width: 560px) {
+  .uploadwrap.is-enhanced .uploadcopy { flex-wrap: wrap; }
+  .uploadcount { margin-left: 0; }
+}

@@ -60,10 +60,30 @@ final class Field
         /**
          * For `file`: callable(int $id, array $file, array|null $row): string. It stores
          * the upload and returns '' on success, or a human message for the form. The
-         * field itself is never written from the request text.
+         * field itself is never written from the request text. With `multiple`, it is
+         * called once per accepted file (aggregate them in the application's own table).
          */
         public readonly mixed $store = null,
+        /** For `file`: accept several files in the same field (`name="field[]"`). */
+        public readonly bool $multiple = false,
+        /** For `file`: at most this many files are accepted in one request. */
+        public readonly int $maxFiles = 1,
+        /** For `file`: byte bound; 0 uses the profile default (or no bound without one). */
+        public readonly int $maxBytes = 0,
+        /** For `file`: built-in byte check — Upload::IMAGE, Upload::PDF, Upload::TEXT, or ''. */
+        public readonly string $profile = '',
     ) {
+        if ($this->maxFiles < 1) {
+            throw new \InvalidArgumentException('maxFiles must be at least 1.');
+        }
+
+        if ($this->maxBytes < 0) {
+            throw new \InvalidArgumentException('maxBytes cannot be negative.');
+        }
+
+        if ($this->profile !== '' && !in_array($this->profile, Upload::PROFILES, true)) {
+            throw new \InvalidArgumentException("Unknown upload profile: {$this->profile}");
+        }
     }
 
     public function required(): bool

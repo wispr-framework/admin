@@ -291,8 +291,7 @@ final class Views
                 'select' => '<select id="' . e($id) . '" name="' . e($field->name) . '">' . self::options($field, $value) . '</select>',
                 'bool' => '<input type="checkbox" id="' . e($id) . '" name="' . e($field->name) . '" value="1"'
                     . ($stored ? ' checked' : '') . '>',
-                'file' => '<input type="file" id="' . e($id) . '" name="' . e($field->name) . '"'
-                    . ($field->accept === '' ? '' : ' accept="' . e($field->accept) . '"') . '>',
+                'file' => self::uploadField($field, $id),
                 default => '<input id="' . e($id) . '" name="' . e($field->name) . '" type="text" value="' . e($value) . '">',
             };
 
@@ -319,6 +318,15 @@ final class Views
         foreach ($resource->fields as $field) {
             if ($field->type === 'date' && !$field->listedOnly) {
                 $assets = \Wispr\Calendar\Field::assets();
+                break;
+            }
+        }
+
+        // The upload enhancer is progressive: without it the real file input is visible.
+        foreach ($resource->fields as $field) {
+            if ($field->type === 'file' && !$field->listedOnly) {
+                $assets .= '<link rel="stylesheet" href="' . self::UPLOAD_STYLESHEET . '">'
+                    . '<script src="' . self::UPLOAD_SCRIPT . '" defer></script>';
                 break;
             }
         }
@@ -465,6 +473,12 @@ final class Views
     }
 
     /** @param array<string, string> $vars */
+    public static function translate(string $key, array $vars = []): string
+    {
+        return self::t($key, $vars);
+    }
+
+    /** @param array<string, string> $vars */
     private static function t(string $key, array $vars = []): string
     {
         if (self::$translator !== null) {
@@ -538,7 +552,71 @@ final class Views
         'select_row' => 'Select row :id',
         'always_shown' => 'Always shown',
         'back_to' => 'Back to the :label',
+        'upload.drop_one' => 'Drop a file here',
+        'upload.drop_many' => 'Drop files here',
+        'upload.browse' => 'or click to browse',
+        'upload.limit' => ':count / :max',
+        'upload.full_one' => 'File selected — remove it to choose another',
+        'upload.full_many' => 'Limit reached — remove a file to add another',
+        'upload.type' => ':name is not an accepted file type.',
+        'upload.size' => ':name exceeds :size.',
+        'upload.count' => 'At most :max files.',
+        'upload.duplicate' => ':name is already selected.',
+        'upload.upload' => ':name was not uploaded correctly.',
+        'upload.remove' => 'Remove :name',
     ];
+
+    /** The asset paths a page holding a file field must serve. */
+    public const UPLOAD_STYLESHEET = '/assets/admin-uploads.css';
+    public const UPLOAD_SCRIPT = '/assets/admin-uploads.js';
+
+    /**
+     * The file field: a real file input (works without JavaScript) inside an optional
+     * drag-and-drop skin. The input remains the value; admin-uploads.js only fills its
+     * DataTransfer and draws the selected-file list.
+     */
+    private static function uploadField(Field $field, string $id): string
+    {
+        $multiple = $field->multiple;
+        $maxFiles = $multiple ? max(1, $field->maxFiles) : 1;
+        $maxBytes = Upload::maxBytes($field->profile, $field->maxBytes);
+        $accept = $field->accept !== '' ? $field->accept : Upload::accept($field->profile);
+        $name = $field->name . ($multiple ? '[]' : '');
+        $size = $maxBytes > 0 ? Upload::humanBytes($maxBytes) : '';
+        $limit = self::t('upload.limit', ['count' => '0', 'max' => (string) $maxFiles]);
+        $suffix = $size === '' ? '' : ' · ' . $size . ' max';
+
+        $messages = ' data-full-title="' . e(self::t($multiple ? 'upload.full_many' : 'upload.full_one')) . '"'
+            . ' data-msg-type="' . e(self::t('upload.type', ['name' => ':name'])) . '"'
+            . ' data-msg-size="' . e(self::t('upload.size', ['name' => ':name', 'size' => ':size'])) . '"'
+            . ' data-msg-count="' . e(self::t('upload.count', ['max' => ':max'])) . '"'
+            . ' data-msg-duplicate="' . e(self::t('upload.duplicate', ['name' => ':name'])) . '"'
+            . ' data-msg-remove="' . e(self::t('upload.remove', ['name' => ':name'])) . '"';
+
+        $input = '<input class="uploadinput" type="file" id="' . e($id) . '" name="' . e($name) . '"'
+            . ($accept === '' ? '' : ' accept="' . e($accept) . '"')
+            . ($multiple ? ' multiple' : '')
+            . ' data-upload-input>';
+
+        $copy = '<span class="uploadcopy" aria-hidden="true">'
+            . '<span class="uploadicon"><svg viewBox="0 0 48 48" role="img" focusable="false">'
+            . '<rect x="6" y="10" width="36" height="28" rx="7" class="upload-frame"/>'
+            . '<circle cx="16" cy="19" r="3" class="upload-dot"/>'
+            . '<path d="M10 34l10-9 7 6 5-4 6 6" class="upload-line"/>'
+            . '</svg></span>'
+            . '<span class="uploadwords"><strong class="uploadtitle">'
+            . e(self::t($multiple ? 'upload.drop_many' : 'upload.drop_one')) . '</strong>'
+            . '<span class="uploadbrowse">' . e(self::t('upload.browse')) . '</span></span>'
+            . '<span class="uploadcount" data-upload-limit>' . e($limit . $suffix) . '</span>'
+            . '</span>';
+
+        return '<div class="uploadwrap" data-upload-wrap data-max-files="' . $maxFiles . '"'
+            . ' data-max-bytes="' . $maxBytes . '" data-limit-suffix="' . e($suffix) . '" data-accept="' . e($accept) . '"' . $messages . '>'
+            . '<div class="uploadfield" data-upload>' . $copy . $input . '</div>'
+            . '<ul class="uploadlist" data-upload-list hidden></ul>'
+            . '<p class="uploaderror" data-upload-error role="alert" hidden></p>'
+            . '</div>';
+    }
 
     private static function page(string $title, string $content, ?callable $layout = null): string
     {

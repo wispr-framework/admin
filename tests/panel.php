@@ -359,4 +359,79 @@ $refund = (new Panel($db))->add($refusedFile)->create($refusedFile, ['name' => '
 $harness->ok('a refused upload reports the field error', ($refund['errors']['image_local'] ?? '') === 'Image refused.' && $refund['id'] === null);
 $harness->ok('and a refused upload leaves no orphan row', $db->table('gifts')->count() === $before);
 
+echo "\nmultiple uploads and server-side profiles\n";
+
+$tmp = sys_get_temp_dir() . '/wispr-admin-files-' . bin2hex(random_bytes(4));
+mkdir($tmp, 0o700, true);
+$textA = $tmp . '/a.txt';
+$textB = $tmp . '/b.txt';
+$pdfFile = $tmp . '/notice.pdf';
+file_put_contents($textA, "Bonjour\n");
+file_put_contents($textB, "Deuxième fichier\n");
+file_put_contents($pdfFile, "%PDF-1.4\n% test\n");
+
+$stored = [];
+$multiResource = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required', 'max:200']),
+        new Field('price_cents', 'Price', 'money'),
+        new Field('photos', 'Photos', 'file', [], profile: \Wispr\Admin\Upload::TEXT, multiple: true, maxFiles: 2, store: static function (int $id, array $file, ?array $row) use (&$stored): string {
+            $stored[] = (string) $file['name'];
+
+            return '';
+        }),
+    ],
+    columns: ['name'],
+);
+$multiPanel = (new Panel($db))->add($multiResource);
+$nested = [
+    'name' => ['a.txt', 'b.txt'],
+    'type' => ['text/plain', 'text/plain'],
+    'tmp_name' => [$textA, $textB],
+    'error' => [UPLOAD_ERR_OK, UPLOAD_ERR_OK],
+    'size' => [filesize($textA), filesize($textB)],
+];
+$many = $multiPanel->create($multiResource, ['name' => 'Two notes', 'price_cents' => '3,00'], ['photos' => $nested]);
+$harness->ok('a multiple upload reaches store once per file', $many['errors'] === [] && $stored === ['a.txt', 'b.txt'], implode(', ', $many['errors']));
+
+$stored = [];
+$tooMany = $multiPanel->create($multiResource, ['name' => 'Three notes', 'price_cents' => '3,00'], ['photos' => [
+    'name' => ['a.txt', 'b.txt', 'c.txt'],
+    'type' => ['text/plain', 'text/plain', 'text/plain'],
+    'tmp_name' => [$textA, $textB, $textA],
+    'error' => [UPLOAD_ERR_OK, UPLOAD_ERR_OK, UPLOAD_ERR_OK],
+    'size' => [filesize($textA), filesize($textB), filesize($textA)],
+]]);
+$harness->ok('more files than maxFiles is refused before store', isset($tooMany['errors']['photos']) && str_contains($tooMany['errors']['photos'], '2') && $stored === []);
+$harness->ok('and the refused create leaves no row', (int) $db->table('gifts')->where('name', 'Three notes')->count() === 0);
+
+$pdfOnly = new Resource(
+    name: 'gifts',
+    table: 'gifts',
+    label: 'Gifts',
+    fields: [
+        new Field('name', 'Name', 'text', ['required']),
+        new Field('price_cents', 'Price', 'money'),
+        new Field('document', 'Document', 'file', [], profile: \Wispr\Admin\Upload::PDF, store: static fn (int $id, array $file, ?array $row): string => ''),
+    ],
+    columns: ['name'],
+);
+$pdfPanel = (new Panel($db))->add($pdfOnly);
+$badType = $pdfPanel->create($pdfOnly, ['name' => 'Bad doc', 'price_cents' => '1,00'], ['document' => [
+    'name' => 'note.pdf', 'type' => 'application/pdf', 'tmp_name' => $textA, 'error' => UPLOAD_ERR_OK, 'size' => filesize($textA),
+]]);
+$harness->ok('a text file sent to the PDF profile is refused by its bytes', isset($badType['errors']['document']) && str_contains($badType['errors']['document'], 'accepted file type'));
+$goodPdf = $pdfPanel->create($pdfOnly, ['name' => 'Good doc', 'price_cents' => '1,00'], ['document' => [
+    'name' => 'notice.pdf', 'type' => 'application/pdf', 'tmp_name' => $pdfFile, 'error' => UPLOAD_ERR_OK, 'size' => filesize($pdfFile),
+]]);
+$harness->ok('a real PDF passes the profile', $goodPdf['errors'] === [], implode(', ', $goodPdf['errors']));
+
+foreach (['a.txt', 'b.txt', 'notice.pdf'] as $name) {
+    @unlink($tmp . '/' . $name);
+}
+@rmdir($tmp);
+
 exit($harness->report());

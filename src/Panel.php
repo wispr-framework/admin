@@ -409,7 +409,12 @@ final class Panel
     }
 
     /**
-     * Let each file field store its upload and collect the human refusals.
+     * Let each file field validate and store its uploads, and collect the human refusals.
+     *
+     * A multiple field arrives as PHP's nested $_FILES array (`name` is an array):
+     * normalize it to one entry per file, check the count, run the declared profile
+     * against the bytes in tmp_name, then hand each accepted file to the application's
+     * store callback. A single field follows the same path with maxFiles = 1.
      *
      * @param array<string, mixed> $files
      * @return array<string, string>
@@ -425,20 +430,91 @@ final class Panel
                 continue;
             }
 
-            $file = $files[$name] ?? null;
+            $uploads = self::uploadedFiles($files[$name] ?? null);
 
-            if (!is_array($file) || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            if ($uploads === []) {
                 continue;
             }
 
-            $error = (string) ($field->store)($id, $file, $row);
+            $maxFiles = $field->multiple ? max(1, $field->maxFiles) : 1;
 
-            if ($error !== '') {
-                $errors[$name] = $error;
+            if (count($uploads) > $maxFiles) {
+                $errors[$name] = Views::translate('upload.count', ['max' => (string) $maxFiles]);
+
+                continue;
+            }
+
+            foreach ($uploads as $file) {
+                if ($field->profile !== '' || $field->maxBytes > 0) {
+                    $code = Upload::check($file, $field->profile, $field->maxBytes);
+
+                    if ($code !== '') {
+                        $errors[$name] = self::uploadMessage($code, $file, $field, $maxFiles);
+
+                        continue 2;
+                    }
+                }
+
+                $error = (string) ($field->store)($id, $file, $row);
+
+                if ($error !== '') {
+                    $errors[$name] = $error;
+
+                    continue 2;
+                }
             }
         }
 
         return $errors;
+    }
+
+    /**
+     * Turn PHP's single or multiple $_FILES entry into a list of single-file entries.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function uploadedFiles(mixed $raw): array
+    {
+        if (!is_array($raw) || $raw === []) {
+            return [];
+        }
+
+        $files = [];
+
+        if (isset($raw['name']) && is_array($raw['name'])) {
+            foreach (array_keys($raw['name']) as $index) {
+                $entry = [];
+
+                foreach (['name', 'type', 'tmp_name', 'error', 'size'] as $key) {
+                    $entry[$key] = is_array($raw[$key] ?? null) ? ($raw[$key][$index] ?? null) : ($raw[$key] ?? null);
+                }
+
+                $files[] = $entry;
+            }
+        } else {
+            $files[] = $raw;
+        }
+
+        return array_values(array_filter(
+            $files,
+            static fn (array $file): bool => (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE,
+        ));
+    }
+
+    /** @param array<string, mixed> $file */
+    private static function uploadMessage(string $code, array $file, Field $field, int $maxFiles): string
+    {
+        $name = (string) ($file['name'] ?? '');
+
+        return match ($code) {
+            'type' => Views::translate('upload.type', ['name' => $name]),
+            'size' => Views::translate('upload.size', [
+                'name' => $name,
+                'size' => Upload::humanBytes(Upload::maxBytes($field->profile, $field->maxBytes)),
+            ]),
+            'count' => Views::translate('upload.count', ['max' => (string) $maxFiles]),
+            default => Views::translate('upload.upload', ['name' => $name]),
+        };
     }
 
     /**
